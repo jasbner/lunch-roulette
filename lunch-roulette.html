@@ -3,7 +3,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&family=Figtree:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap">
 <style>
-/* Layout: one narrow column; a big order-ticket result up top, house rules and the menu of places below. */
+/* Layout: one narrow column; a big order-ticket result up top, the menu of places below. */
 :root {
   --bg: #F2F5F1;
   --surface: #FFFFFF;
@@ -69,11 +69,6 @@ button:focus-visible, .btn:focus-visible, input:focus-visible { outline: 3px sol
 .ok { color: var(--muted); font-size: 14px; margin: 0; min-height: 1.4em; }
 
 section h2 { font: 800 20px/1.2 var(--display); margin: 0 0 10px; }
-.rules { display: grid; gap: 10px; }
-.rule { display: flex; gap: 10px; align-items: flex-start; }
-.rule input { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--teal); flex: none; }
-.rule label { cursor: pointer; }
-.rule small { display: block; color: var(--muted); }
 
 .list-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 .list-tools button { padding: 8px 14px; font-size: 14px; }
@@ -89,9 +84,6 @@ section h2 { font: 800 20px/1.2 var(--display); margin: 0 0 10px; }
 .places .ff { color: var(--warn); font-size: 12px; font-weight: 600; margin-left: 6px; }
 .places .num { font: 500 13px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
 .places li.off .nm { text-decoration: line-through; color: var(--muted); }
-.places li.far { opacity: .45; }
-.rule select { margin-left: auto; flex: none; font: 500 15px var(--body); padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); }
-.rule select:focus-visible { outline: 3px solid var(--teal); outline-offset: 2px; }
 
 footer { color: var(--muted); font-size: 13px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
@@ -114,25 +106,6 @@ footer { color: var(--muted); font-size: 13px; }
     </div>
     <p class="ok" id="status"></p>
   </div>
-
-  <section>
-    <h2>House rules</h2>
-    <div class="rules">
-      <div class="rule">
-        <input type="checkbox" id="r-fast" checked>
-        <label for="r-fast">Skip fast food<small>Chains like McDonald's, Chipotle, Subway, Raising Cane's</small></label>
-      </div>
-      <div class="rule">
-        <label for="r-dist">Max distance<small>Farther out means a longer wait</small></label>
-        <select id="r-dist">
-          <option value="1">1 mi</option>
-          <option value="2">2 mi</option>
-          <option value="3">3 mi</option>
-          <option value="0">Any distance</option>
-        </select>
-      </div>
-    </div>
-  </section>
 
   <section>
     <h2>The list</h2>
@@ -278,7 +251,7 @@ function save(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); 
 // Per-place on/off choices; places marked `off` (e.g. the bakery) start unchecked.
 const overrides = load("lr-on", Object.fromEntries(load("lr-disabled", []).map(id => [id, false])));
 const isOn = p => p.id in overrides ? overrides[p.id] : !p.off;
-const rules = Object.assign({ fast: true, maxMi: 0 }, load("lr-rules", {})); // maxMi 0 = any distance
+try { localStorage.removeItem("lr-rules"); } catch {}  // the house rules are gone
 let sortBy = load("lr-sort", "mi") === "name" ? "name" : "mi";
 let current = null;
 
@@ -292,7 +265,6 @@ function renderPlaces() {
   for (const p of [...PLACES].sort(order)) {
     const li = document.createElement("li");
     if (!isOn(p)) li.classList.add("off");
-    if (rules.maxMi && p.mi > rules.maxMi) li.classList.add("far");
     li.innerHTML = `<input type="checkbox" id="p-${p.id}" ${isOn(p) ? "checked" : ""}>
       <label for="p-${p.id}"><span class="nm"></span>${p.fast ? '<span class="ff">FAST FOOD</span>' : ""}<br><span class="sub"></span></label>
       <span class="num">★${p.rating.toFixed(1)} · ${p.mi} mi</span>`;
@@ -321,7 +293,7 @@ function setAll(on) {
 const today = () => new Date().toLocaleDateString("en-CA");
 
 function candidates() {
-  return PLACES.filter(p => isOn(p) && !(rules.fast && p.fast) && (!rules.maxMi || p.mi <= rules.maxMi) && p !== current);
+  return PLACES.filter(p => isOn(p) && p !== current);
 }
 
 function show(p) {
@@ -343,8 +315,8 @@ function present(p) {
 }
 
 function pick() {
-  const pool = candidates();
-  if (!pool.length) { $("status").textContent = "Every place is unchecked or filtered out. Check a few places in the list below."; return; }
+  const pool = candidates(), previous = current;
+  if (!pool.length) { $("status").textContent = current && isOn(current) ? "That's the only checked place. Check a few more in the list below." : "Every place is unchecked. Check a few places in the list below."; return; }
   const winner = pool[Math.floor(Math.random() * pool.length)];
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const btn = $("pick-btn"); btn.disabled = true;
@@ -353,7 +325,8 @@ function pick() {
     present(winner);
     $("pick-name").classList.remove("spinning");
     btn.disabled = false;
-    $("status").textContent = `Picked from ${pool.length} place${pool.length === 1 ? "" : "s"} that fit the rules.`;
+    const other = previous && isOn(previous) ? "other " : "";  // the place already on the ticket can't come up again
+    $("status").textContent = `Picked from ${pool.length} ${other}checked place${pool.length === 1 ? "" : "s"}.`;
     save("lr-current", { id: winner.id, date: today() });
   };
   if (reduce) return finish();
@@ -372,11 +345,6 @@ $("clear-all").addEventListener("click", () => setAll(false));
 $("select-all").addEventListener("click", () => setAll(true));
 $("sort").value = sortBy;
 $("sort").addEventListener("change", e => { sortBy = e.target.value; save("lr-sort", sortBy); renderPlaces(); });
-$("r-fast").checked = rules.fast;
-$("r-fast").addEventListener("change", e => { rules.fast = e.target.checked; save("lr-rules", rules); });
-if (![...$("r-dist").options].some(o => o.value === String(rules.maxMi))) rules.maxMi = 0;
-$("r-dist").value = String(rules.maxMi);
-$("r-dist").addEventListener("change", e => { rules.maxMi = Number(e.target.value); save("lr-rules", rules); renderPlaces(); });
 
 renderPlaces();
 // Bring back today's pick if the page reloads (the Android app restarts on a theme change or after being closed in the background).
