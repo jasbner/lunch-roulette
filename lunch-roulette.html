@@ -286,7 +286,8 @@ const $ = id => document.getElementById(id);
 
 function renderPlaces() {
   const ul = $("places"); ul.innerHTML = "";
-  const byName = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+  const key = p => p.name.replace(/^the\s+/i, "");  // "The Purple Bowl" goes under P
+  const byName = (a, b) => key(a).localeCompare(key(b), undefined, { sensitivity: "base" });
   const order = sortBy === "name" ? byName : (a, b) => a.mi - b.mi || byName(a, b);
   for (const p of [...PLACES].sort(order)) {
     const li = document.createElement("li");
@@ -299,10 +300,16 @@ function renderPlaces() {
     li.querySelector(".sub").textContent = p.cuisine;
     li.querySelector("input").addEventListener("change", e => {
       overrides[p.id] = e.target.checked;
-      save("lr-on", overrides); renderPlaces();
+      save("lr-on", overrides);
+      li.classList.toggle("off", !e.target.checked);  // update in place so focus stays on this box
+      updateCount();
     });
     ul.appendChild(li);
   }
+  updateCount();
+}
+
+function updateCount() {
   $("on-count").textContent = `${PLACES.filter(isOn).length} of ${PLACES.length} checked`;
 }
 
