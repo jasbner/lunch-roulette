@@ -251,6 +251,7 @@ function save(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); 
 // Per-place on/off choices; places marked `off` (e.g. the bakery) start unchecked.
 const overrides = load("lr-on", Object.fromEntries(load("lr-disabled", []).map(id => [id, false])));
 const isOn = p => p.id in overrides ? overrides[p.id] : !p.off;
+try { localStorage.removeItem("lr-rules"); } catch {}  // the house rules are gone
 let sortBy = load("lr-sort", "mi") === "name" ? "name" : "mi";
 let current = null;
 
@@ -314,7 +315,7 @@ function present(p) {
 }
 
 function pick() {
-  const pool = candidates();
+  const pool = candidates(), previous = current;
   if (!pool.length) { $("status").textContent = current && isOn(current) ? "That's the only checked place. Check a few more in the list below." : "Every place is unchecked. Check a few places in the list below."; return; }
   const winner = pool[Math.floor(Math.random() * pool.length)];
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -324,7 +325,8 @@ function pick() {
     present(winner);
     $("pick-name").classList.remove("spinning");
     btn.disabled = false;
-    $("status").textContent = `Picked from ${pool.length} checked place${pool.length === 1 ? "" : "s"}.`;
+    const other = previous && isOn(previous) ? "other " : "";  // the place already on the ticket can't come up again
+    $("status").textContent = `Picked from ${pool.length} ${other}checked place${pool.length === 1 ? "" : "s"}.`;
     save("lr-current", { id: winner.id, date: today() });
   };
   if (reduce) return finish();
