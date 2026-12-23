@@ -11,8 +11,19 @@ if gh release view "v$VERSION" --repo jasbner/lunch-roulette >/dev/null 2>&1; th
   echo "Release v$VERSION already exists; bump versionCode and versionName in AndroidManifest.xml" >&2
   exit 1
 fi
+# The tag must point at exactly what gets built, so release only committed, pushed code.
+if [ -n "$(git status --porcelain)" ]; then
+  echo "Commit your changes first; the release is tagged at a pushed commit" >&2
+  exit 1
+fi
+git fetch -q origin main
+if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
+  echo "HEAD isn't origin/main; push (or pull) first so the tag matches the build" >&2
+  exit 1
+fi
 bash build.sh
 gh release create "v$VERSION" dist/lunch-roulette.apk --repo jasbner/lunch-roulette \
+  --target "$(git rev-parse HEAD)" \
   --title "Lunch Roulette $VERSION" \
   --notes "Tap lunch-roulette.apk below to download, then open it to install. Android 10 or later."
 echo "Download: https://github.com/jasbner/lunch-roulette/releases/latest/download/lunch-roulette.apk"

@@ -1,0 +1,50 @@
+name: Upload APK to Google Drive
+
+# android/release.sh builds and signs the APK on the dev machine and publishes it as a GitHub
+# release. This copies that release's APK over one file in Google Drive, so the signing key
+# never has to leave the dev machine. Run it by hand to retry a failed upload of the latest release.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+concurrency:
+  # Never let two uploads race; an older build must not land after a newer one.
+  group: drive-upload
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Pick the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          tag=${EVENT_TAG:-$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)}
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "Release $tag"
+
+      - uses: actions/checkout@v4
+
+      - name: Download the APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern lunch-roulette.apk --dir "$RUNNER_TEMP"
+
+      - name: Upload to Google Drive
+        env:
+          GDRIVE_SA_KEY: ${{ secrets.GDRIVE_SA_KEY }}
+          GDRIVE_FILE_ID: ${{ secrets.GDRIVE_FILE_ID }}
+        run: |
+          # Read the version from the APK itself: it was built on the dev machine, not from the tag.
+          aapt2=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)aapt2
+          badge=$("$aapt2" dump badging "$RUNNER_TEMP/lunch-roulette.apk" | grep "^package:")
+          code=$(grep -oP "versionCode='\K[0-9]+" <<<"$badge")
+          name=$(grep -oP "versionName='\K[^']+" <<<"$badge")
+          bash .github/scripts/upload-to-drive.sh "$RUNNER_TEMP/lunch-roulette.apk" "$code" "$name" "$TAG"
