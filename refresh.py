@@ -226,7 +226,7 @@ def main():
     html, n = re.subn(r"(// BEGIN PLACES\n).*?(\n\s*// END PLACES)", lambda m: m[1] + block + m[2], html, flags=re.S)
     if n != 1:
         sys.exit("Couldn't find the // BEGIN PLACES ... // END PLACES block in lunch-roulette.html")
-    note = (f"{len(rows)} places from DoorDash within {MAX_MI:g} mi of the office, sorted by distance. "
+    note = (f"{len(rows)} places from DoorDash within {MAX_MI:g} mi of the office. "
             f"Ratings as of {today:%b %-d, %Y}{' (pinned stores entered by hand)' if pinned else ''}. Uncheck any place the boss won’t eat.")
     html = re.sub(r"<footer>.*?</footer>", f"<footer>{note}</footer>", html, flags=re.S)
     open(HTML, "w").write(html)
