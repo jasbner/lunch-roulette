@@ -18,6 +18,9 @@ https://github.com/jasbner/lunch-roulette/releases/latest/download/lunch-roulett
 
 1. Bump `versionCode` and `versionName` in `android/AndroidManifest.xml`.
 2. Run `android/release.sh` (builds, then creates release `v<versionName>`).
+3. Publishing the release runs `.github/workflows/drive-upload.yml`, which copies the APK over one
+   file in Google Drive (secrets `GDRIVE_SA_KEY`, `GDRIVE_FILE_ID`). It refuses a `versionCode`
+   that isn't higher than the one already on Drive. Setup steps are in README.md.
 
 Signing key: `~/.config/lunch-roulette/release.jks`, referenced by `android/keystore.properties`.
 Every update must be signed with it; losing it means uninstalling the app to update.
