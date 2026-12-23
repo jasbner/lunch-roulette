@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Refresh Lunch Roulette's restaurant list from the DoorDash CLI.
 
-Runs read-only `dd-cli search` calls from the office, merges the results,
-and rewrites the PLACES block in lunch-roulette.html. Never touches carts
-or orders. Sign in first with `dd-cli login`.
+Runs read-only `dd-cli search` calls from the office, merges the results
+(plus the PINNED stores search misses), and rewrites the PLACES block in
+lunch-roulette.html. Never touches carts or orders. Sign in first with `dd-cli login`.
 
     python3 refresh.py            # search, then update lunch-roulette.html
     python3 refresh.py --dry-run  # search and print, change nothing
@@ -88,6 +88,15 @@ NOT_LUNCH = re.compile(r"\b(ice cream|gelato|frozen yogurt|yogurt|donut|doughnut
                        r"bubble tea|boba|milk ?tea|coffee|smoothie|juice|cookies?|creamery|dessert)\b", re.I)
 
 
+# Stores DoorDash's CLI search never returns, though the app lists them. Search gives rating
+# and distance; store-details doesn't, so those are typed in from the app and go stale
+# (update them by hand). The app measures distance from the phone, not the office.
+# store_id: (cuisine, rating, reviews, mi)
+PINNED = {
+    24455068: ("Burgers & dogs", 4.6, "2k+", 1.3),  # Shake Shack (from the app, Dec 23 2026)
+}
+
+
 def dd_cli():
     return shutil.which("dd-cli") or os.path.expanduser("~/.local/bin/dd-cli")
 
@@ -100,6 +109,25 @@ def search(query):
     if out.returncode:
         sys.exit(f"dd-cli search {query!r} failed:\n{out.stderr or out.stdout}")
     return json.loads(out.stdout).get("stores", [])
+
+
+def store_name(store_id):
+    """Name of a pinned store, or None if DoorDash no longer has it."""
+    cmd = [dd_cli(), "--json-output", "store-details", "--store-id", str(store_id), "--intent", INTENT]
+    out = subprocess.run(cmd, capture_output=True, text=True)
+    if out.returncode == 7:  # "rejected": e.g. no such store
+        return None
+    if out.returncode:  # sign-in, rate limit, outage: stop rather than drop the store
+        sys.exit(f"dd-cli store-details {store_id} failed:\n{out.stderr or out.stdout}")
+    try:
+        data = json.loads(out.stdout)
+    except ValueError:
+        sys.exit(f"dd-cli store-details {store_id} gave unreadable output:\n{out.stdout[:500]}")
+    store = (data.get("store") or {}) if data.get("success") else {}
+    # An unknown id still "succeeds", as a placeholder "Store <id>" with no business behind it.
+    if not store.get("name") or store.get("business_id") is None:
+        return None
+    return tidy(store["name"])
 
 
 def squash(name):
@@ -138,12 +166,13 @@ def reviews(n):
 
 def main():
     dry = "--dry-run" in sys.argv
-    found, ranks, dropped = {}, {}, set()
+    found, ranks, dropped, seen = {}, {}, set(), set()
     for query, cuisine in SEARCHES:
         stores = search(query)
         print(f"{query:>16}: {len(stores)} places", file=sys.stderr)
         for rank, s in enumerate(stores):
             sid = int(s["store_id"])
+            seen.add(sid)
             name = tidy(s.get("verified_name") or s["name"])
             mi = round((s.get("distance_meters") or 0) / 1609.34, 1)
             if mi > MAX_MI:
@@ -161,8 +190,19 @@ def main():
             r[cuisine] = min(r.get(cuisine, rank), rank)
         time.sleep(0.5)
 
-    rows = sorted(([sid, name, cuisine_for(name, ranks[sid]), s.get("rating"), reviews(s.get("review_count")),
-                    mi, is_fast(name)] for sid, (name, s, mi) in found.items()), key=lambda r: r[5])
+    rows = [[sid, name, cuisine_for(name, ranks[sid]), s.get("rating"), reviews(s.get("review_count")),
+             mi, is_fast(name)] for sid, (name, s, mi) in found.items()]
+    pinned = 0
+    for sid, (cuisine, rating, rev, mi) in PINNED.items():
+        if sid in seen:  # search returned it: its own data and filters decide
+            continue
+        name = store_name(sid)
+        if name:
+            rows.append([sid, name, cuisine, rating, rev, mi, is_fast(name)])
+            pinned += 1
+        else:
+            dropped.add(f"pinned store {sid} (not found)")
+    rows.sort(key=lambda r: r[5])
     fast = [r[1] for r in rows if r[6]]
     print(f"\n{len(rows)} places within {MAX_MI} mi; fast food: {', '.join(fast) or 'none'}", file=sys.stderr)
     if dropped:
@@ -187,7 +227,7 @@ def main():
     if n != 1:
         sys.exit("Couldn't find the // BEGIN PLACES ... // END PLACES block in lunch-roulette.html")
     note = (f"{len(rows)} places from DoorDash within {MAX_MI:g} mi of the office, sorted by distance. "
-            f"Ratings as of {today:%b %-d, %Y}. Uncheck any place the boss won’t eat.")
+            f"Ratings as of {today:%b %-d, %Y}{' (pinned stores entered by hand)' if pinned else ''}. Uncheck any place the boss won’t eat.")
     html = re.sub(r"<footer>.*?</footer>", f"<footer>{note}</footer>", html, flags=re.S)
     open(HTML, "w").write(html)
     print(f"Updated {HTML}", file=sys.stderr)
